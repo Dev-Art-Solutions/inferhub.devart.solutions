@@ -146,6 +146,7 @@
           <li class="nav-item"><a class="nav-link" href="#idocs_shard_contribution">Who gave how much to groups</a></li>
           <li class="nav-item"><a class="nav-link" href="#idocs_jobs">A long answer as a job</a></li>
           <li class="nav-item"><a class="nav-link" href="#idocs_jobs_kept">A job kept across a restart</a></li>
+          <li class="nav-item"><a class="nav-link" href="#idocs_job_retries">Retry a text job</a></li>
           <li class="nav-item"><a class="nav-link" href="#idocs_jobs_side_by_side">Jobs side by side</a></li>
           <li class="nav-item"><a class="nav-link" href="#idocs_model_slots">A free slot for the model</a></li>
           <li class="nav-item"><a class="nav-link" href="#idocs_engine_slots">Slots the engine reports</a></li>
@@ -2152,6 +2153,17 @@ GET /v1/jobs/{id}/result
             <p>Checked with a coordinator and a node built from source, on <code>smollm:135m</code>: a finished answer came back as the same <code>chat.completion</code> after the coordinator was stopped and started, and a 4&nbsp;000-token generate cut by a stop came back <code>hub_restarted</code> and was not sent again. The prompt was in none of the files. <strong>Not established:</strong> a cluster (each coordinator keeps its own directory, so a standby that takes over answers <code>404</code> for the old one&rsquo;s jobs); jobs on a solo node.</p>
 
 
+
+            <h4 id="idocs_job_retries">Retry a text job without starting another <span class="badge bg-secondary">v3.119+</span></h4>
+            <p>Send an optional <code>Idempotency-Key</code> on <code>POST /v1/jobs</code> or <code>POST /api/jobs</code>. Generate a random UUID once per logical job and reuse it if the submit times out or its response is lost.</p>
+<pre><code class="http">POST /v1/jobs
+Content-Type: application/json
+Idempotency-Key: 39514188-76b7-4cc7-a291-bc9d87dfe4c9
+
+{"request":{"model":"llama3","messages":[{"role":"user","content":"Summarize these notes."}]}}</code></pre>
+            <p>For the same client, endpoint, JSON payload and routing options, the coordinator returns <code>202 Accepted</code> with the original job ID, the same <code>Location</code> and the current status. This applies to simultaneous submissions and finished jobs. Keep the JSON property order and routing headers the same on a retry. A different valid request with the same key returns <code>409 Conflict</code> (<code>idempotency_key_conflict</code> in the OpenAI error envelope). A key must be one value of 1&ndash;128 printable ASCII characters, excluding spaces and commas. An omitted key starts a new job on each accepted submit.</p>
+            <p>The key is scoped to the submitting client on one coordinator and stays valid while the job is retained. Deleting or evicting the job, or reaching <code>Jobs:RetentionSeconds</code> after it finishes, frees the key. Send retries to the same coordinator in clustered deployments.</p>
+            <p><code>Jobs:Persistence=file</code> restores the association from digests of the key and request. If a restart interrupted the original job, it still reports <code>hub_restarted</code>. Submit with a fresh key to start a new execution.</p>
 
             <h4 id="idocs_private_corpus">A private corpus on a networked node</h4>
             <p><code>LocalApi:Retrieval:Private=true</code> lets a node in a network keep its own documents, with retrieval through its local API. The coordinator never learns the corpus exists: no report, no replica, no ownership record, and a coordinator&rsquo;s profile cannot write it. The rule from v3.6 gains two words &mdash; <em>one authority per collection name <strong>per store</strong>, and the hub knows who it is for every store it can see</em>. The private store&rsquo;s <code>DataDirectory</code> must not overlap <code>Vector:ReplicaDirectory</code>; the node refuses to start, naming both keys. Without <code>Private</code>, local retrieval on a networked node still refuses to start, as it always has.</p>
@@ -4931,6 +4943,7 @@ case inferhub.TargetSoloNode:
                   <tr><td>155</td><td><a href="#idocs_slot_burst">A burst waits its turn</a> &mdash; with <code>Queue:SlotWaitSeconds</code> set, requests that arrive together take the slot wait&rsquo;s line too, so a node with two slots gets two of four and the coordinator holds the rest</td><td><code>v3.116.0</code></td></tr>
                   <tr><td>156</td><td><a href="#idocs_tools_no_engine">A node with no language engine still offers its tools</a> &mdash; a <code>:tools</code> or <code>:diffusion</code> node with no Ollama tells the coordinator what its tools do, and gets their work while the language engine is down</td><td><code>v3.117.0</code></td></tr>
                   <tr><td>157</td><td><a href="#idocs_jobs_kept">A job kept across a restart, and asked in OpenAI&rsquo;s shape</a> &mdash; <code>Jobs:Persistence=file</code> keeps a finished answer through a coordinator restart, never the request; <code>/v1/jobs</code> submits and answers like <code>/v1/chat/completions</code></td><td><code>v3.118.0</code></td></tr>
+                  <tr><td>158</td><td><a href="#idocs_job_retries">Retry a text job without starting another</a> &mdash; <code>Idempotency-Key</code> gives repeated submits the original job ID on either text job endpoint</td><td><code>v3.119.0</code></td></tr>
                 </tbody>
               </table>
             </div>
